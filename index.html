@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>POS Móvil - Comandas y Ventas</title>
+    <!-- Carga de Tailwind CSS para estilos modernos y responsivos -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* Configuración de la fuente Inter y estilos base */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7fafc; /* Fondo muy claro */
+            touch-action: manipulation; /* Mejora la respuesta táctil en móviles */
+        }
+        .app-container {
+            max-width: 600px; /* Ancho máximo para simular un ambiente de app móvil */
+            margin: 0 auto;
+            background-color: #ffffff;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.06);
+            min-height: 100vh;
+        }
+        /* Estilos personalizados para el panel de historial/total */
+        #history-panel {
+            max-height: 45vh; /* Altura máxima para el historial */
+            overflow-y: auto;
+        }
+        /* Estilo para un botón destacado de acción */
+        .btn-primary {
+            background-color: #10b981; /* Verde esmeralda */
+            transition: background-color 0.15s;
+        }
+        .btn-primary:hover {
+            background-color: #059669;
+        }
+        .btn-danger {
+            background-color: #ef4444; /* Rojo */
+            transition: background-color 0.15s;
+        }
+        .btn-danger:hover {
+            background-color: #dc2626;
+        }
+        .btn-secondary {
+            background-color: #6b7280; /* Gris */
+            transition: background-color 0.15s;
+        }
+        .btn-secondary:hover {
+            background-color: #4b5563;
+        }
+
+        /* Estilo para el total del día, visible al final del historial */
+        #total-del-dia-sticky {
+            position: sticky;
+            bottom: 0;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Contenedor Principal de la App (Simulación Móvil) -->
+    <div class="app-container p-4">
+
+        <!-- Título y Resumen del Día -->
+        <header class="mb-4">
+            <h1 class="text-3xl font-bold text-gray-800">Punto de Venta Móvil</h1>
+            <div id="pending-indicator" class="mt-1 text-sm text-red-600 font-semibold hidden">
+                ⚠️ Hay comandas pendientes de sincronizar.
+            </div>
+        </header>
+
+        <!-- Sección de Atajos de Productos -->
+        <section class="mb-6 p-4 bg-gray-50 rounded-xl shadow-inner">
+            <h2 class="text-xl font-semibold mb-3 text-gray-700">Atajos de Productos</h2>
+            <div id="product-shortcuts" class="grid grid-cols-3 gap-3">
+                <!-- Los botones de productos se generarán aquí -->
+            </div>
+        </section>
+
+        <!-- Panel de Comanda y Cálculo de Vuelto -->
+        <section class="mb-6 p-4 bg-white rounded-xl shadow-lg border border-gray-100">
+            <h2 class="text-xl font-semibold mb-3 text-gray-700">Comanda Actual</h2>
+
+            <!-- Detalle de Comanda -->
+            <div id="current-order-details" class="mb-4 p-3 bg-blue-50 rounded-lg">
+                <p class="text-lg font-medium text-gray-800">Total Comanda: <span id="comanda-total" class="font-bold text-blue-700">$0</span></p>
+                <div id="product-list" class="mt-2 text-sm text-gray-600">
+                    <!-- Lista de productos añadidos -->
+                </div>
+            </div>
+
+            <!-- Entrada de Pago y Vuelto -->
+            <div class="space-y-3">
+                <input type="number" id="monto-recibido" placeholder="Monto recibido (CLP)" class="w-full p-3 border-2 border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-indigo-500 text-lg" oninput="calculateChange()">
+                <div class="flex justify-between items-center text-xl font-semibold p-2 bg-indigo-100 rounded-lg">
+                    <span>Vuelto:</span>
+                    <span id="vuelto-result" class="text-indigo-700 font-bold">$0</span>
+                </div>
+            </div>
+
+            <!-- Botones de Pago Rápido -->
+            <div class="mt-4 grid grid-cols-3 gap-2">
+                <button onclick="setReceivedAmount(5000)" class="btn-secondary text-white p-3 rounded-lg font-bold">5K</button>
+                <button onclick="setReceivedAmount(10000)" class="btn-secondary text-white p-3 rounded-lg font-bold">10K</button>
+                <button onclick="setReceivedAmount(15000)" class="btn-secondary text-white p-3 rounded-lg font-bold">15K</button>
+                <button onclick="setReceivedAmount(20000)" class="btn-secondary text-white p-3 rounded-lg font-bold">20K</button>
+                <button onclick="setReceivedAmount(30000)" class="btn-secondary text-white p-3 rounded-lg font-bold">30K</button>
+                <button onclick="setReceivedAmount(40000)" class="btn-secondary text-white p-3 rounded-lg font-bold">40K</button>
+            </div>
+
+            <!-- Botón de Registro de Comanda (Destacado) -->
+            <button onclick="registerOrder()" id="register-button" class="btn-primary text-white w-full p-4 mt-4 rounded-xl font-extrabold text-lg shadow-md hover:shadow-lg transition-shadow">
+                REGISTRAR VENTA
+            </button>
+        </section>
+
+        <!-- Historial de Comandas y Total del Día -->
+        <section class="p-4 bg-gray-50 rounded-xl shadow-inner relative">
+            <h2 class="text-xl font-semibold mb-3 text-gray-700">Historial de Comandas</h2>
+
+            <!-- Botones de Sincronización/Resend -->
+            <div class="flex space-x-2 mb-3">
+                <button onclick="resendPendingOrders()" class="btn-secondary text-white p-2 rounded-lg text-sm flex-grow">
+                    Reenviar Pendientes (<span id="pending-count">0</span>)
+                </button>
+            </div>
+
+            <!-- Historial de Comandas (Scrollable) -->
+            <div id="history-panel" class="bg-white rounded-lg border border-gray-200">
+                <ul id="orders-list">
+                    <!-- Comandas registradas aparecerán aquí -->
+                </ul>
+                <div id="no-orders-message" class="p-4 text-center text-gray-500 italic">
+                    Aún no hay comandas registradas hoy.
+                </div>
+            </div>
+
+            <!-- Total del Día (Fijo al final) -->
+            <div id="total-del-dia-sticky" class="p-4 mt-2 bg-green-600 text-white rounded-lg shadow-xl">
+                <div class="flex justify-between items-center text-xl">
+                    <span class="font-light">Total del Día:</span>
+                    <span id="daily-total-display" class="font-extrabold text-3xl">$0</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Modal de Mensajes (No usamos alert()) -->
+        <div id="message-modal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-75 flex items-center justify-center p-4 z-50">
+            <div class="bg-white p-6 rounded-xl shadow-2xl max-w-sm w-full">
+                <h3 id="modal-title" class="text-xl font-bold mb-3 text-gray-800">Mensaje</h3>
+                <p id="modal-content" class="text-gray-600 mb-4"></p>
+                <button onclick="hideModal()" class="btn-primary text-white w-full p-3 rounded-lg font-semibold">Cerrar</button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // =================================================================
+        // CONFIGURACIÓN Y VARIABLES GLOBALES
+        // =================================================================
+
+        // ⚠️ IMPORTANTE: PEGA AQUÍ LA URL DE TU GOOGLE APPS SCRIPT
+        // DEBE SER LA URL QUE TERMINA EN /exec
+        const GOOGLE_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwKxjcaAV_IObaxiX3MZE0i2-Rz4_nPdF9Das9zgmsDQCg3-R7RakYOL4SDFaJPHS7U/exec"; 
+        
+        // Estructura de Productos Disponibles
+        const PRODUCTS = [
+            { name: "Papas Fritas", price: 2000 },
+            { name: "Papas Fritas (Grande)", price: 3000 },
+            { name: "Salchipapa", price: 3000 },
+            { name: "Completos", price: 2000 },
+            { name: "Churrasco", price: 5000 },
+            { name: "Barros Luco", price: 4500 },
+            { name: "Hamburguesa", price: 4500 },
+            { name: "Chorrillana", price: 6000 },
+            { name: "¼ Pollo + Papas", price: 6500 },
+            { name: "Pollo Entero", price: 13000 },
+            { name: "Bebida en Lata", price: 1200 },
+            { name: "Bebida 2.5L", price: 3000 },
+            { name: "Bebida 3L", price: 3500 },
+        ];
+
+        let currentOrder = {
+            products: {}, // { productName: count }
+            total: 0
+        };
+
+        let ordersHistory = [];
+        let dailyTotal = 0;
+
+        // =================================================================
+        // UTILIDADES Y ALMACENAMIENTO (localStorage)
+        // =================================================================
+
+        /**
+         * Carga el estado inicial desde localStorage.
+         */
+        function loadState() {
+            try {
+                const historyData = localStorage.getItem('ordersHistory');
+                if (historyData) {
+                    ordersHistory = JSON.parse(historyData);
+                }
+                const totalData = localStorage.getItem('dailyTotal');
+                if (totalData) {
+                    dailyTotal = parseFloat(totalData);
+                }
+            } catch (error) {
+                console.error("Error cargando el estado:", error);
+                showModal("Error de Carga", "No se pudo cargar el historial. Revisa la consola.");
+            }
+        }
+
+        /**
+         * Guarda el historial de órdenes y el total diario en localStorage.
+         */
+        function saveState() {
+            try {
+                localStorage.setItem('ordersHistory', JSON.stringify(ordersHistory));
+                localStorage.setItem('dailyTotal', dailyTotal.toFixed(2));
+            } catch (error) {
+                console.error("Error guardando el estado:", error);
+            }
+        }
+
+        /**
+         * Formatea un número a formato CLP (moneda).
+         * @param {number} amount
+         * @returns {string}
+         */
+        function formatClp(amount) {
+            return new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', minimumFractionDigits: 0 }).format(amount);
+        }
+
+        /**
+         * Muestra un modal de mensaje.
+         * @param {string} title
+         * @param {string} content
+         */
+        function showModal(title, content) {
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-content').textContent = content;
+            document.getElementById('message-modal').classList.remove('hidden');
+        }
+
+        /**
+         * Oculta el modal de mensaje.
+         */
+        function hideModal() {
+            document.getElementById('message-modal').classList.add('hidden');
+        }
+
+        // =================================================================
+        // LÓGICA DE COMANDA Y PAGO
+        // =================================================================
+
+        /**
+         * Agrega un producto a la comanda actual.
+         * @param {string} name
+         * @param {number} price
+         */
+        window.addProductToOrder = (name, price) => {
+            if (currentOrder.products[name]) {
+                currentOrder.products[name]++;
+            } else {
+                currentOrder.products[name] = 1;
+            }
+            currentOrder.total += price;
+            updateOrderUI();
+            document.getElementById('monto-recibido').value = currentOrder.total;
+            calculateChange();
+        }
+
+        /**
+         * Actualiza la interfaz de usuario de la comanda actual.
+         */
+        function updateOrderUI() {
+            const comandaTotalEl = document.getElementById('comanda-total');
+            const productListEl = document.getElementById('product-list');
+            comandaTotalEl.textContent = formatClp(currentOrder.total);
+
+            productListEl.innerHTML = '';
+            let productDetails = [];
+            let totalItems = 0;
+            for (const name in currentOrder.products) {
+                const count = currentOrder.products[name];
+                const product = PRODUCTS.find(p => p.name === name);
+                const subtotal = product ? product.price * count : 0;
+                
+                productDetails.push(`
+                    <li class="flex justify-between text-sm text-gray-700">
+                        <span>${count}x ${name}</span>
+                        <span class="font-semibold">${formatClp(subtotal)}</span>
+                    </li>
+                `);
+                totalItems += count;
+            }
+
+            if (totalItems > 0) {
+                productListEl.innerHTML = `<ul class="space-y-1">${productDetails.join('')}</ul>`;
+                // Mostrar botón de limpiar comanda solo si hay productos
+                productListEl.innerHTML += `<button onclick="clearOrder()" class="mt-2 text-xs text-red-500 hover:text-red-700 font-semibold">Limpiar Comanda</button>`;
+            } else {
+                productListEl.textContent = 'Añade productos usando los atajos.';
+            }
+
+            // Deshabilitar botón de registro si total es cero
+            const registerButton = document.getElementById('register-button');
+            registerButton.disabled = currentOrder.total <= 0;
+            registerButton.classList.toggle('opacity-50', currentOrder.total <= 0);
+        }
+
+        /**
+         * Limpia la comanda actual.
+         */
+        window.clearOrder = () => {
+            currentOrder = { products: {}, total: 0 };
+            document.getElementById('monto-recibido').value = '';
+            updateOrderUI();
+            calculateChange();
+        }
+
+        /**
+         * Calcula el vuelto automáticamente.
+         */
+        window.calculateChange = () => {
+            const receivedInput = document.getElementById('monto-recibido');
+            const receivedAmount = parseFloat(receivedInput.value) || 0;
+            const total = currentOrder.total;
+            const vueltoEl = document.getElementById('vuelto-result');
+
+            let change = receivedAmount - total;
+            
+            if (receivedAmount < total) {
+                // Si el monto recibido es menor al total, mostramos lo que falta
+                vueltoEl.textContent = formatClp(change);
+                vueltoEl.classList.remove('text-indigo-700');
+                vueltoEl.classList.add('text-red-600');
+            } else {
+                // Si el monto es suficiente o exacto
+                vueltoEl.textContent = formatClp(change);
+                vueltoEl.classList.add('text-indigo-700');
+                vueltoEl.classList.remove('text-red-600');
+            }
+        }
+
+        /**
+         * Establece el monto recibido con un botón rápido.
+         * @param {number} amount
+         */
+        window.setReceivedAmount = (amount) => {
+            document.getElementById('monto-recibido').value = amount;
+            calculateChange();
+        }
+
+        /**
+         * Registra la comanda en el historial y sincroniza.
+         */
+        window.registerOrder = async () => {
+            if (currentOrder.total <= 0) {
+                showModal("Error", "La comanda no puede estar vacía.");
+                return;
+            }
+
+            const receivedAmount = parseFloat(document.getElementById('monto-recibido').value) || 0;
+            if (receivedAmount < currentOrder.total) {
+                showModal("Error de Pago", `El monto recibido (${formatClp(receivedAmount)}) es menor al total (${formatClp(currentOrder.total)}).`);
+                return;
+            }
+
+            const now = new Date();
+            const order = {
+                id: now.getTime().toString(),
+                total: currentOrder.total,
+                received: receivedAmount,
+                change: receivedAmount - currentOrder.total,
+                products: JSON.stringify(currentOrder.products), // Guardar productos serializados
+                time: now.toLocaleTimeString('es-CL'),
+                date: now.toLocaleDateString('es-CL'),
+                synced: false // Indicador de sincronización
+            };
+
+            ordersHistory.unshift(order);
+            dailyTotal += order.total;
+
+            saveState();
+            renderUI();
+            clearOrder();
+
+            // Intentar sincronizar inmediatamente
+            const success = await sendOrderToSheet(order);
+            if (success) {
+                showModal("Venta Registrada", `Venta de ${formatClp(order.total)} registrada. Sincronizada correctamente.`);
+            } else {
+                showModal("Venta Registrada (Offline)", `Venta de ${formatClp(order.total)} registrada. No se pudo sincronizar con Sheets. Reenviando en segundo plano...`);
+            }
+        }
+
+        // =================================================================
+        // LÓGICA DE RENDERIZADO (UI)
+        // =================================================================
+
+        /**
+         * Genera los botones de atajo de productos.
+         */
+        function renderProductShortcuts() {
+            const container = document.getElementById('product-shortcuts');
+            container.innerHTML = PRODUCTS.map(p => `
+                <button onclick="addProductToOrder('${p.name}', ${p.price})"
+                    class="bg-white p-3 rounded-xl shadow-md border border-gray-200 text-sm font-semibold hover:bg-gray-100 transition-colors active:scale-95 transform text-center">
+                    <span class="block text-gray-800">${p.name}</span>
+                    <span class="block text-green-600 font-bold">${formatClp(p.price)}</span>
+                </button>
+            `).join('');
+        }
+
+        /**
+         * Renderiza el historial de comandas y el total diario.
+         */
+        function renderHistory() {
+            const listEl = document.getElementById('orders-list');
+            const noOrdersEl = document.getElementById('no-orders-message');
+            const dailyTotalEl = document.getElementById('daily-total-display');
+            const pendingIndicatorEl = document.getElementById('pending-indicator');
+            const pendingCountEl = document.getElementById('pending-count');
+
+            dailyTotalEl.textContent = formatClp(dailyTotal);
+
+            if (ordersHistory.length === 0) {
+                listEl.innerHTML = '';
+                noOrdersEl.classList.remove('hidden');
+                return;
+            }
+
+            noOrdersEl.classList.add('hidden');
+            let html = '';
+            let pendingCount = 0;
+
+            ordersHistory.forEach(order => {
+                if (!order.synced) {
+                    pendingCount++;
+                }
+
+                const syncIcon = order.synced 
+                    ? '<svg class="w-5 h-5 text-green-500 inline-block mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>'
+                    : '<svg class="w-5 h-5 text-red-500 inline-block mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2A9 9 0 111 10a9 9 0 0118 0z"></path></svg>';
+
+                html += `
+                    <li class="p-3 border-b border-gray-100 last:border-b-0 flex justify-between items-center hover:bg-gray-50 transition-colors">
+                        <div class="flex-grow">
+                            <div class="text-sm font-bold text-gray-900">${syncIcon} ${formatClp(order.total)}</div>
+                            <div class="text-xs text-gray-500 mt-1">
+                                ${order.time} - Vuelto: ${formatClp(order.change)}
+                            </div>
+                        </div>
+                        <button onclick="confirmAndDeleteOrder('${order.id}')"
+                            class="btn-danger text-white px-3 py-1 rounded-lg font-semibold text-xs ml-3 shadow-sm hover:shadow-md active:scale-95 transform">
+                            Eliminar
+                        </button>
+                    </li>
+                `;
+            });
+
+            listEl.innerHTML = html;
+            
+            // Actualizar indicadores de pendientes
+            pendingCountEl.textContent = pendingCount;
+            pendingIndicatorEl.classList.toggle('hidden', pendingCount === 0);
+        }
+
+        /**
+         * Función principal para renderizar toda la UI.
+         */
+        function renderUI() {
+            updateOrderUI();
+            renderHistory();
+        }
+
+        // =================================================================
+        // LÓGICA DE ELIMINACIÓN
+        // =================================================================
+
+        /**
+         * Muestra la confirmación antes de eliminar una orden.
+         * @param {string} orderId
+         */
+        window.confirmAndDeleteOrder = (orderId) => {
+            const orderIndex = ordersHistory.findIndex(o => o.id === orderId);
+            if (orderIndex === -1) return;
+
+            const order = ordersHistory[orderIndex];
+
+            const modalTitle = "Confirmar Eliminación";
+            const modalContent = `¿Estás seguro de que quieres eliminar la comanda de ${formatClp(order.total)} de las ${order.time}? Esta acción es irreversible y también intentará eliminarla de Google Sheets.`;
+
+            document.getElementById('modal-title').textContent = modalTitle;
+            document.getElementById('modal-content').innerHTML = modalContent;
+            
+            const closeButton = document.querySelector('#message-modal button');
+            // Reemplazar el botón "Cerrar" por los de "Cancelar" y "Eliminar Venta"
+            closeButton.outerHTML = `
+                <div class="flex space-x-2 mt-4">
+                    <button onclick="hideModal()" class="btn-secondary text-white flex-1 p-3 rounded-lg font-semibold">Cancelar</button>
+                    <button onclick="deleteOrder('${orderId}'); hideModal();" class="btn-danger text-white flex-1 p-3 rounded-lg font-semibold">Eliminar Venta</button>
+                </div>
+            `;
+            document.getElementById('message-modal').classList.remove('hidden');
+
+            // Volver a colocar el botón de cerrar original si el usuario cancela o cierra
+            document.getElementById('message-modal').addEventListener('click', function handler(e) {
+                if (e.target.id === 'message-modal' || e.target.closest('.btn-secondary')) {
+                    // Si se hace clic fuera del modal o en Cancelar, restaurar el botón
+                    restoreModalCloseButton();
+                    this.removeEventListener('click', handler);
+                }
+            });
+            document.querySelector('.btn-danger').addEventListener('click', function handler() {
+                // Si se hace clic en Eliminar Venta, restaurar el botón
+                restoreModalCloseButton();
+                document.getElementById('message-modal').removeEventListener('click', handler);
+            });
+
+        }
+
+        /**
+         * Restaura el botón de cerrar en el modal (necesario después de la confirmación de eliminación).
+         */
+        function restoreModalCloseButton() {
+             const modalButtonsDiv = document.querySelector('#message-modal .bg-white > div:last-child');
+             if (modalButtonsDiv && modalButtonsDiv.classList.contains('flex')) {
+                modalButtonsDiv.outerHTML = `<button onclick="hideModal()" class="btn-primary text-white w-full p-3 rounded-lg font-semibold">Cerrar</button>`;
+             }
+        }
+
+
+        /**
+         * Elimina una orden del historial y la sincroniza con Sheets.
+         * @param {string} orderId
+         */
+        window.deleteOrder = async (orderId) => {
+            const orderIndex = ordersHistory.findIndex(o => o.id === orderId);
+            if (orderIndex === -1) return;
+
+            const order = ordersHistory[orderIndex];
+
+            // 1. Actualizar Total Diario y eliminar de localStorage
+            dailyTotal -= order.total;
+            ordersHistory.splice(orderIndex, 1);
+            saveState();
+            renderUI();
+
+            // 2. Intentar sincronizar la eliminación con Sheets
+            const success = await deleteOrderFromSheet(orderId);
+            if (success) {
+                console.log(`Orden ${orderId} eliminada y sincronizada.`);
+            } else {
+                // Si la eliminación falla, no hay mucho que hacer más que informar al usuario
+                // ya que el registro local ya se fue. Sheets podría tener una copia que requerirá
+                // eliminación manual o una lógica de reenvío de eliminación más compleja (fuera de scope).
+                console.error(`ERROR: Falló la eliminación de la orden ${orderId} en Sheets.`);
+                showModal("Eliminación Parcial", "La venta fue eliminada localmente, pero falló la sincronización con Google Sheets. Podría requerir eliminación manual en tu hoja.");
+            }
+        }
+
+        // =================================================================
+        // LÓGICA DE GOOGLE APPS SCRIPT (Fetch)
+        // =================================================================
+
+        /**
+         * Envía una comanda a Google Sheets.
+         * @param {object} order
+         * @returns {Promise<boolean>} True si la sincronización fue exitosa.
+         */
+        async function sendOrderToSheet(order) {
+            if (GOOGLE_APPS_SCRIPT_URL.includes("PEGA_AQUÍ_LA_URL")) {
+                console.warn("GOOGLE_APPS_SCRIPT_URL no está configurada. Operando en modo local.");
+                return false;
+            }
+
+            const dataToSend = {
+                action: "save",
+                id: order.id,
+                date: order.date,
+                time: order.time,
+                total: order.total,
+                received: order.received,
+                change: order.change,
+                products: JSON.parse(order.products) // Enviar objeto para que Apps Script lo maneje
+            };
+
+            try {
+                const response = await fetch(GOOGLE_APPS_SCRIPT_URL, {
+                    method: 'POST',
+                    mode: 'no-cors', // Necesario para Google Apps Script simple
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(dataToSend)
+                });
+
+                // Como usamos 'no-cors', la respuesta no puede ser leída ni su estado verificado
+                // Suponemos éxito si el fetch no arroja error de red.
+                // En un entorno real, Google Apps Script debe retornar 200 y el front debe manejar el cors.
+                // Aquí, marcamos como exitoso y actualizamos el estado.
+                markOrderAsSynced(order.id);
+                return true;
+
+            } catch (error) {
+                console.error("Error de conexión al enviar a Sheets:", error);
+                // Si falla la conexión, la orden queda como no sincronizada (synced: false)
+                return false;
+            }
+        }
+
+        /**
+         * Elimina un registro de comanda de Google Sheets.
+         * @param {string} orderId
+         * @returns {Promise<boolean>} True si la eliminación fue exitosa.
+         */
+        async function deleteOrderFromSheet(orderId) {
+            if (GOOGLE_APPS_SCRIPT_URL.includes("PEGA_AQUÍ_LA_URL")) return true; 
+
+            const dataToSend = {
+                action: "delete",
+                id: orderId
+            };
+
+            try {
+                await fetch(GOOGLE_APPS_SCRIPT_URL, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(dataToSend)
+                });
+                return true;
+            } catch (error) {
+                console.error("Error de conexión al eliminar de Sheets:", error);
+                return false;
+            }
+        }
+
+        /**
+         * Marca una orden como sincronizada en el historial y guarda el estado.
+         * @param {string} orderId
+         */
+        function markOrderAsSynced(orderId) {
+            const order = ordersHistory.find(o => o.id === orderId);
+            if (order) {
+                order.synced = true;
+                saveState();
+                renderUI();
+            }
+        }
+
+        /**
+         * Intenta reenviar todas las comandas pendientes de sincronizar.
+         */
+        window.resendPendingOrders = async () => {
+            const pendingOrders = ordersHistory.filter(o => !o.synced);
+            
+            if (pendingOrders.length === 0) {
+                showModal("Sincronización", "No hay comandas pendientes de reenvío.");
+                return;
+            }
+
+            showModal("Sincronizando...", `Intentando reenviar ${pendingOrders.length} comandas pendientes. Esto puede tomar un momento.`);
+
+            let successfulSyncs = 0;
+            for (const order of pendingOrders) {
+                const success = await sendOrderToSheet(order);
+                if (success) {
+                    successfulSyncs++;
+                }
+            }
+            
+            // Re-renderizar para actualizar el estado de sincronización
+            renderUI(); 
+
+            // Mostrar el resultado final
+            if (successfulSyncs > 0) {
+                showModal("Sincronización Completa", `Se reenviaron y sincronizaron ${successfulSyncs} de ${pendingOrders.length} comandas pendientes.`);
+            } else if (pendingOrders.length > 0) {
+                showModal("Error de Reenvío", `No se pudo reenviar ninguna de las ${pendingOrders.length} comandas. Revisa tu conexión.`);
+            }
+        }
+
+
+        // =================================================================
+        // INICIALIZACIÓN
+        // =================================================================
+
+        /**
+         * Inicia la aplicación al cargar la página.
+         */
+        window.onload = function() {
+            loadState();
+            renderProductShortcuts();
+            renderUI();
+
+            // Sincronización automática de pendientes al iniciar (sin mostrar modal)
+            const initialPending = ordersHistory.filter(o => !o.synced).length;
+            if (initialPending > 0) {
+                console.log(`Intentando sincronizar ${initialPending} pedidos pendientes al iniciar...`);
+                // Solo iniciar el reenvío si la URL parece válida
+                if (!GOOGLE_APPS_SCRIPT_URL.includes("PEGA_AQUÍ_LA_URL")) {
+                    resendPendingOrders();
+                } else {
+                    console.warn("Sincronización automática omitida: URL de Apps Script no configurada correctamente.");
+                }
+            }
+        };
+
+        // =================================================================
+        // Ejemplo de Google Apps Script (Código para tu proyecto Sheets)
+        // Este código va en tu Apps Script, no en el HTML.
+        // =================================================================
+        /*
+        
+        // CÓDIGO GOOGLE APPS SCRIPT (DEBE SER PEGADO EN EL EDITOR DE SCRIPTS DE GOOGLE SHEETS)
+        
+        function doGet(e) {
+          // Devuelve este mensaje si accedes con GET (directamente desde el navegador).
+          return ContentService.createTextOutput("Método GET no soportado. Usa POST.");
+        }
+
+        function doPost(e) {
+          const sheetName = "Comandas";
+          const ss = SpreadsheetApp.getActiveSpreadsheet();
+          // Obtiene la hoja o la crea si no existe
+          const sheet = ss.getSheetByName(sheetName) || ss.insertSheet(sheetName); 
+          
+          let data;
+          try {
+            data = JSON.parse(e.postData.contents);
+          } catch (error) {
+            return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "Invalid JSON format" })).setMimeType(ContentService.MimeType.JSON);
+          }
+
+          if (data.action === "save") {
+            return handleSave(sheet, data);
+          } else if (data.action === "delete") {
+            return handleDelete(sheet, data);
+          }
+          
+          return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "Unknown action" })).setMimeType(ContentService.MimeType.JSON);
+        }
+
+        function handleSave(sheet, data) {
+          // Si la hoja está vacía, añade cabeceras
+          if (sheet.getLastRow() === 0) {
+            sheet.appendRow(["ID", "Fecha", "Hora", "Total", "Recibido", "Vuelto", "Productos (Detalle)"]);
+          }
+
+          // Formatea la lista de productos
+          let productsDetail = [];
+          for (const name in data.products) {
+            productsDetail.push(`${data.products[name]}x ${name}`);
+          }
+          
+          sheet.appendRow([
+            data.id,
+            data.date,
+            data.time,
+            data.total,
+            data.received,
+            data.change,
+            productsDetail.join(", ")
+          ]);
+          
+          return ContentService.createTextOutput(JSON.stringify({ status: "success", message: "Order saved" })).setMimeType(ContentService.MimeType.JSON);
+        }
+
+        function handleDelete(sheet, data) {
+          const id = data.id;
+          const range = sheet.getDataRange();
+          const values = range.getValues();
+          
+          for (let i = values.length - 1; i >= 0; i--) {
+            // Asume que la columna ID es la primera (índice 0)
+            if (values[i][0] == id) { 
+              // Eliminar la fila completa (i + 1 porque las filas de Sheets son 1-indexadas)
+              sheet.deleteRow(i + 1); 
+              return ContentService.createTextOutput(JSON.stringify({ status: "success", message: "Order deleted" })).setMimeType(ContentService.MimeType.JSON);
+            }
+          }
+          
+          return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "Order ID not found" })).setMimeType(ContentService.MimeType.JSON);
+        }
+
+        */
+
+    </script>
+</body>
+</html>
